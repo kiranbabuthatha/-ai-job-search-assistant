@@ -1,0 +1,46 @@
+# A made-up person. Your own file is templates/<template>.yaml: write it by hand like this, or use --import-resume.
+# It is the only source of facts about you, so everything in it must be true. **double asterisks** make text bold.
+name: Alex Example
+# signature: Alex M. Example    # only if you sign letters differently
+headline: Senior Product Analyst | SQL | Experimentation
+contact:
+  phone: +49 89 0000000
+  email: alex@example.com
+  linkedin: https://www.linkedin.com/in/example
+  website: ""
+  location: Munich, DE
+summary: Product analyst with 6 years in e-commerce and SaaS. Ran 12 A/B tests end to end and built the weekly KPI report used by 4 product teams.
+skills:
+- title: Analytics
+  items: [SQL, A/B Testing, Funnel Analysis, Cohort Analysis]
+- title: Tools
+  items: [BigQuery, Python, Looker, GA4]
+experience:
+- org: Sample Shop GmbH
+  place: Munich, Germany
+  title: Senior Product Analyst
+  dates: 03/2022 - Present
+  bullets:
+  - Ran **12 A/B tests** end to end, from the success metric to the recommendation. One checkout test raised conversion by 4%.
+  - Built the weekly KPI report in Looker that 4 product teams use for planning.
+  - Wrote the event tracking plan for the mobile app together with two engineers.
+- org: Demo Software AG
+  place: Hamburg, Germany
+  title: Data Analyst
+  dates: 01/2019 - 02/2022
+  bullets:
+  - Automated the monthly churn report with Python and BigQuery, which saved about 2 days of manual work each month.
+  - Analysed onboarding funnels for a B2B product and found the step where most trial users stopped.
+achievements:           # optional
+- title: Clear Experiments
+  text: Introduced a shared test template that all product teams now use.
+education:
+- org: Example University
+  place: Hamburg, Germany
+  title: BSc Business Informatics
+  dates: 2015 - 2018
+languages:
+- name: English
+  level: C2
+- name: German
+  level: B1

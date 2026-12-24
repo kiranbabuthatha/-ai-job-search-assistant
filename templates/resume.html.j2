@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>{{ r.name }} - CV</title>
+<style>
+@font-face{font-family:"PT Sans";src:url("{{ fonts }}/PT_Sans-Web-Regular.ttf")}
+@font-face{font-family:"PT Sans";font-weight:700;src:url("{{ fonts }}/PT_Sans-Web-Bold.ttf")}
+@font-face{font-family:Volkhov;src:url("{{ fonts }}/Volkhov-Regular.ttf")}
+@font-face{font-family:Volkhov;font-weight:700;src:url("{{ fonts }}/Volkhov-Bold.ttf")}
+@page{size:794.56px 1123.84px;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:8.246pt/{{ (8.246*1.294)|round(3) }}pt "PT Sans";color:#3e3e3e;-webkit-print-color-adjust:exact;text-rendering:geometricPrecision;font-variant-ligatures:none}
+/* Laid out at 4x and scaled down, because Chrome rounds text positions to whole pixels. All pt values are multiplied by 4 in render.py; px values are not. */
+.page{width:794.56px;height:1123.7px;overflow:hidden;break-after:page}
+.page:last-child{break-after:auto}
+.sheet{width:595.92pt;height:842.8pt;padding:0 {{ l.margin_x }}pt;display:flex;flex-direction:column;transform:scale(.25);transform-origin:0 0}
+.sheet>*{flex:none}
+a{color:inherit;text-decoration:none}
+.photo{width:69.8pt;height:69.8pt;border-radius:50%;align-self:center;margin-top:{{ l.page1_top }}pt}
+h1{font:700 13.955pt/18.05pt Volkhov;color:#002b7f;text-align:center;margin-top:7.4pt}
+.headline{font-size:11.418pt;line-height:14.77pt;color:#56acf2;text-align:center;margin:{{ l.headline_gap }}pt -20pt 0}
+.contact{display:flex;justify-content:center;align-items:center;margin-top:.5pt}
+.contact i{width:2.54pt;height:2.54pt;border-radius:50%;background:#3e3e3e;margin:0 6.1pt 0 6.5pt}
+h2{font:400 11.418pt/14.77pt Volkhov;color:#002b7f;text-align:center;margin-top:12.7pt}
+.rule{height:.65pt;background:#002b7f;margin-top:{{ l.rule_gap }}pt}
+.body{line-height:{{ l.body_lh }}pt}
+.summary{margin-right:{{ l.slack }}pt;margin-top:{{ (l.text_gap-(l.body_lh-10.67)/2)|round(3) }}pt}
+.skill{line-height:{{ l.tight_lh }}pt;margin-top:{{ l.skill_gap }}pt}
+.skill b{display:block;font-weight:400;font-size:9.515pt;line-height:12.31pt;color:#56acf2;margin-bottom:{{ l.skill_text_gap }}pt}
+.skill.inline b{display:inline;line-height:0}
+.skill.inline{line-height:12.31pt}
+.skill.inline+.inline{margin-top:6pt}
+.first{margin-top:{{ l.item_gap }}pt !important}
+.row{display:flex;justify-content:space-between;font-size:9.515pt;line-height:12.31pt}
+.org{font-size:11.418pt;line-height:14.77pt;color:#56acf2}
+.title{color:#002b7f}
+.entry{margin-top:{{ l.entry_gap }}pt}
+.entry .row+.row{margin-top:{{ l.title_gap }}pt}
+ul{list-style:none;margin-top:{{ (l.bullet_gap-(l.body_lh-10.67)/2)|round(3) }}pt;line-height:{{ l.body_lh }}pt}
+/* No "position" on text: Chrome writes positioned elements to the PDF last, which breaks the reading order for applicant tracking systems. */
+li{margin-right:{{ l.slack }}pt;padding-left:10.7pt;text-indent:-8.2pt}
+li::before{content:"•";display:inline-block;width:8.2pt;text-indent:0}
+.cols{display:flex;gap:13.95pt;margin-top:{{ (l.item_gap-(l.small_lh-12.31)/2)|round(3) }}pt}
+.cols>div{flex:1 1 0;min-width:0}
+.ach{display:flex}
+.ach svg{flex:none;width:11.63pt;height:10.4pt;margin:1.9pt 5.67pt 0 .5pt}
+.ach .title{font-size:9.515pt;line-height:{{ l.small_lh }}pt}
+.ach p{line-height:{{ l.tight_lh }}pt;margin-top:{{ (l.ach_text_gap+(l.small_lh-12.31)/2-(l.tight_lh-10.67)/2)|round(3) }}pt}
+.edu .entry{margin-top:{{ l.edu_gap }}pt}
+.lang{display:flex;align-items:center;font-size:9.515pt;line-height:12.31pt;color:#002b7f}
+.lang small{font-size:8.246pt;color:#3e3e3e;margin:0 0 0 6.4pt}
+.lang i{width:5.08pt;height:5.08pt;border-radius:50%;background:#e4e4e4;margin-left:2.53pt}
+.lang i:first-of-type{margin-left:7.6pt}
+.lang i.on{background:#002b7f}
+</style></head><body>
+{%- macro heading(t, gap=None) %}<h2{% if gap is not none %} style="margin-top:{{ gap }}pt"{% endif %}>{{ t }}</h2><div class="rule"></div>{% endmacro %}
+{%- macro entry(e, first) %}<div class="entry{{ ' first' if first }}">
+<div class="row"><span class="org">{{ e.org }}</span><span>{{ e.place }}</span></div>
+<div class="row"><span class="title">{{ e.title }}</span><span>{{ e.dates }}</span></div>
+{% if e.bullets %}<ul>{% for b in e.bullets %}<li>{{ b|md }}</li>{% endfor %}</ul>{% endif %}</div>{% endmacro %}
+<section class="page"><div class="sheet">
+<img class="photo" src="{{ photo }}" alt="">
+<h1>{{ r.name }}</h1>
+<div class="headline">{{ r.headline }}</div>
+<div class="contact"><span>{{ r.contact.phone }}</span><i></i><span>{{ r.contact.email }}</span><i></i><a href="{{ r.contact.linkedin }}">{{ r.contact.linkedin }}</a><i></i><span>{{ r.contact.location }}</span></div>
+{{ heading("Summary", 10.1) }}
+<div class="body summary">{{ r.summary|md }}</div>
+{{ heading("Skills", l.after_body) }}
+{% for g in r.skills %}<div class="skill{{ ' inline' if g.inline }}{{ ' first' if loop.first }}"><b>{{ g.title }}:{{ ' ' if g.inline }}</b>{{ g['items']|join(' | ') }}</div>{% endfor %}
+{{ heading("Experience", l.skills_end_gap) }}
+{% for e in r.experience if e.page == 1 %}{{ entry(e, loop.first) }}{% endfor %}
+</div></section>
+<section class="page"><div class="sheet">
+{{ heading("Experience", l.page2_top) }}
+{% for e in r.experience if e.page == 2 %}{{ entry(e, loop.first) }}{% endfor %}
+{{ heading("Key Achievements", l.after_body) }}
+<div class="cols">{% for a in r.achievements %}<div class="ach"><svg viewBox="0 0 11.63 10.39"><path fill="#56acf2" fill-rule="evenodd" d="{{ gem }}"/></svg><div><div class="title">{{ a.title }}</div><p>{{ a.text|md }}</p></div></div>{% endfor %}</div>
+{{ heading("Education", 12.0) }}
+<div class="edu">{% for e in r.education %}{{ entry(e, loop.first) }}{% endfor %}</div>
+{{ heading("Languages", 11.7) }}
+<div class="cols langs" style="margin-top:{{ l.item_gap }}pt">{% for g in r.languages %}<div class="lang">{{ g.name }}<small>{{ g.level }}</small>{% for n in range(5) %}<i{% if n < g.dots %} class="on"{% endif %}></i>{% endfor %}</div>{% endfor %}<div></div></div>
+</div></section></body></html>

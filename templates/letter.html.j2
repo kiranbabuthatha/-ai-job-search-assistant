@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><title>{{ r.name }} - Cover letter</title>
+<style>
+@font-face{font-family:"PT Sans";src:url("{{ fonts }}/PT_Sans-Web-Regular.ttf")}
+@font-face{font-family:"PT Sans";font-weight:700;src:url("{{ fonts }}/PT_Sans-Web-Bold.ttf")}
+@font-face{font-family:Volkhov;font-weight:700;src:url("{{ fonts }}/Volkhov-Bold.ttf")}
+@page{size:A4;margin:20mm 22mm}
+*{margin:0;padding:0}
+body{font:10.5pt/1.5 "PT Sans";color:#3e3e3e;-webkit-print-color-adjust:exact;font-variant-ligatures:none}
+a{color:inherit;text-decoration:none}
+h1{font:700 14pt/1.3 Volkhov;color:#002b7f;text-align:center}
+.contact{text-align:center;font-size:8.5pt;white-space:nowrap;padding:3pt 0 8pt;border-bottom:.65pt solid #002b7f;margin-bottom:18pt}
+.date{text-align:right;margin-bottom:12pt}
+.subject{font-weight:700;color:#002b7f;margin:12pt 0}
+p{margin-bottom:9pt}
+</style></head><body>
+<h1>{{ r.name }}</h1>
+<div class="contact">{% for text, link in r.contact|contact %}{{ ' &nbsp;• '|safe if not loop.first }}{% if link %}<a href="{{ link }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</div>
+<div class="date">{% if r.contact.location %}{{ r.contact.location.split(',')[0] }}, {% endif %}{{ date }}</div>
+<div>{{ company }}</div>
+<div class="subject">Application for {{ title }}</div>
+<p>Dear Hiring Team,</p>
+{% for t in paragraphs %}<p>{{ t|md }}</p>
+{% endfor %}<p>Kind regards,<br>{{ signature }}</p>
+</body></html>

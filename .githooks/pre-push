@@ -1,0 +1,3 @@
+#!/bin/sh
+# Checks every commit that is about to be pushed. git passes the remote name and, on standard input, the branches.
+exec "$(dirname "$0")/pre-commit" --push "$@"

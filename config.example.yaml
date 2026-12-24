@@ -1,0 +1,96 @@
+# All settings. "python run.py --init" copies this file to config.yaml, which stays private and is never committed.
+# API keys go in .env, not here.
+
+llm:                      # which language model does the work
+  provider: claude_code   # claude_code | anthropic | openai | gemini | mistral | groq | openrouter | deepseek | ollama | lmstudio | custom | command
+  fast_model: claude-haiku-5-5      # scores jobs and reads pages: a small, cheap model is fine
+  writer_model: claude-sonnet-5-6   # writes and reviews: use the best model you can afford
+  daily_token_limit: 0    # stops for the day after this many tokens. 0 = no limit
+  # base_url: http://localhost:8000/v1        # only for "custom", or to use another address
+  # api_key_env: MY_KEY                       # only if your key has another name in .env
+  # command: ollama run {model} --think=false --hidethinking   # only for "command": any tool that reads standard input
+  # context: 32768                            # only for ollama: how much text the model may read
+  # think: true                             # only for ollama: slower, sometimes better
+  # timeout_seconds: 1200                     # only if your model is slow
+
+candidate:
+  home_country: Germany   # jobs here come first
+  home_city: Munich       # and jobs in this city, or remote, before all others
+  languages: [English]    # languages you can work in. A job that needs fluent German is dropped unless you list German
+  english: British        # spelling in letters and in the sheet: British or American
+  facts: ""               # what the scorer should also know, for example: 5 years in analytics. EU citizen.
+  letter_note: ""         # one rule for letters, for example: If the post asks for some French, say honestly that the level is B1.
+  permit_note: "Check the work permit for {country}"   # added to jobs outside your home country
+  needs_sponsorship_in: []                             # countries you keep only if the post mentions visa sponsorship
+
+schedule:                 # after a change: python run.py --schedule on
+  times: ["08:00", "13:00", "18:00"]   # or let the app write it: python run.py --schedule 2
+  links_every_minutes: 15              # how often the Add Links tab is read. 0 = only during the daily runs
+
+google:                   # leave the IDs empty and "python run.py --setup" creates the sheet and the folder for you
+  sheet_id:
+  sheet_tab: Sheet1       # keep this name, the Google script uses it too
+  drive_folder_id:
+  old_tracker_id:         # optional: an older sheet with jobs you already applied to. It is only read
+  old_tracker_tab: Processed Log
+
+resumes_approved: false   # set to true once templates/*.yaml is correct. Until then no documents are written
+
+scoring:
+  threshold: 70           # documents are made at or above this score
+  max_documents_per_day: 5
+  max_per_company_per_day: 1
+  max_scored_per_run: 40  # protects your usage limits
+  batch_size: 6           # jobs per scoring call. Use 1 or 2 with small models
+
+filters:
+  max_age_days: 150
+  min_salary_eur: 0       # drops a job only if its stated maximum is lower
+  exclude_companies: []
+
+sources:
+  arbeitnow_pages: 5
+  skip_boards: ['lever:jobgether', 'greenhouse:remotereferralboardinternaluseonly', 'personio:igaming']   # reposters that hide the employer, and test boards
+  web_search: true        # one web search round per day finds new company job boards (claude_code and anthropic only)
+
+# Countries are known for Europe. Add others here as a search pattern, and they are kept too.
+places: {}
+  # Canada: 'canada|toronto|vancouver|montreal'
+
+# One profile per kind of job. Titles are search patterns: a job whose title matches none of them is ignored.
+profiles:
+  PRODUCT_ANALYST:
+    template: my_resume   # templates/my_resume.yaml, made by --import-resume. Profiles can share one resume or have their own
+    layout: simple        # simple = one column, any length, up to 2 pages. photo_a / photo_b = two fixed pages with a photo (see README)
+    focus: >-
+      product analytics with SQL, experimentation, metrics and stakeholders. Pure BI, finance or marketing reporting scores at most 60.
+    titles:
+      - 'product (data |growth |business |insights? )?analyst'
+      - 'product analytics (manager|lead|specialist|expert)'
+      - 'produktanalyst'
+      - '(data analyst|analytics)\W+(\w+ )?product\b'
+      - 'product data scientist'
+    searches:
+      - Senior Product Analyst Munich
+      - Product Data Analyst Germany remote
+  SEO_GEO_AEO:
+    template: my_resume
+    layout: simple
+    focus: >-
+      the job must include hands-on technical work (technical SEO, structured data, automation, scripting, analytics).
+      A role that is mainly content, link building, paid search or people management scores at most 60.
+    titles:
+      - '\bseo\b'
+      - '\bgeo\b(?!.*(politic|graph|tech|spatial|data|sales|expan))'
+      - '\baeo\b'
+      - 'search engine optimi[sz]ation'
+      - 'suchmaschinenoptimierung'
+      - 'organic (growth|search|discovery|acquisition|traffic)'
+      - 'generative engine'
+      - 'answer engine'
+    searches:
+      - Technical SEO Manager Germany remote
+      - SEO GEO Manager Munich AI search
+
+# Titles that are never a match, for all profiles
+exclude_titles: '\b(intern(ship)?|werkstudent\w*|working student|trainee|praktik\w*|stage|stagiaire|alternan\w*|junior|ausbildung|volont\w*|apprentice|aushilfe|minijob|student\w*|vice president|vp|cmo|director|sea manager|editor|redakteur\w*|account executive|sales|freelance\w*)\b'

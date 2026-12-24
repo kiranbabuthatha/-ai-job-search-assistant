@@ -1,0 +1,44 @@
+# The photo layout: two fixed pages with a round photo. Choose it with "layout: photo_a" or "photo_b" in config.yaml.
+# Measurements in points. "gap" = space above an element.
+photo_a:
+  slack: -0.4          # lets a full line reach the margin, without a gap
+  margin_x: 29.8
+  page1_top: 26.0
+  page2_top: 25.7
+  body_lh: 11.42      # line pitch of summary and bullets
+  tight_lh: 10.15     # line pitch of skills and achievements
+  small_lh: 11.42     # line pitch of achievement titles
+  headline_gap: -0.9
+  rule_gap: 3.3
+  text_gap: 3.05      # rule to summary text
+  item_gap: 2.35      # rule to first entry
+  skill_text_gap: -0.9
+  skill_gap: 6.33
+  title_gap: 0.5
+  bullet_gap: 2.9
+  entry_gap: 6.03
+  edu_gap: 5.5
+  ach_text_gap: 2.7
+  skills_end_gap: 12.26
+  after_body: 12.32    # last text line to next section heading
+photo_b:                # a little more air between lines
+  slack: -0.4
+  margin_x: 24.7
+  page1_top: 20.9
+  page2_top: 20.6
+  body_lh: 12.05
+  tight_lh: 10.80
+  small_lh: 12.05
+  headline_gap: 0.4
+  rule_gap: 4.0
+  text_gap: 3.7
+  item_gap: 2.95
+  skill_text_gap: -0.2
+  skill_gap: 6.45
+  title_gap: 1.1
+  bullet_gap: 3.6
+  entry_gap: 6.35
+  edu_gap: 6.1
+  ach_text_gap: 2.3
+  skills_end_gap: 11.7
+  after_body: 12.01

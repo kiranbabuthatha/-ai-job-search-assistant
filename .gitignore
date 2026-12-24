@@ -1,0 +1,38 @@
+# Personal data and secrets: never commit. .githooks/pre-commit and .githooks/pre-push check this too.
+# Keys and logins, wherever they are saved. The project itself needs no JSON file
+.env*
+!.env.example
+secrets/
+*.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Your settings, resume and results
+config*.yaml
+!config.example.yaml
+base_resumes/
+templates/*.yaml
+!templates/layout.yaml
+templates/original/
+templates/assets/photo.*
+templates/assets/my_gem.path
+output/
+data/
+inbox/
+tools/
+*.pdf
+*.docx
+*.jpg
+*.jpeg
+*.heic
+*.csv
+*.xlsx
+*.db
+*.log
+
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
