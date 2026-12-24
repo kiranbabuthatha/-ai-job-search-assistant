@@ -6,7 +6,7 @@ import subprocess
 import traceback
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
@@ -18,10 +18,22 @@ from .google_api import Google, SetupNeeded
 from .llm import LLM, LimitReached, LLMSetup
 from .models import Job
 from .sheet import APPLIED, SKIPPED, JobSheet, row_values
-from .sources import arbeitnow, boards, inbox, links, websearch
+from .sources import arbeitnow, boards, careers, inbox, links, websearch
 
 log = logging.getLogger("jobs")
 STOP = {"Applied", "Interview", "Rejected", "Skipped"}     # you decided: no documents for these
+READ_PER_COMPANY = 15                                      # new job pages read per company in one run
+
+
+@dataclass
+class Visit:
+    """What one row of the Companies tab brought today."""
+    row: object
+    url: str
+    jobs: list = field(default_factory=list)
+    boards: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
+    problem: str = ""                                       # the page itself could not be read
 
 
 class Run:
@@ -31,6 +43,7 @@ class Run:
         self.llm = LLM(store, self.id, cfg)
         filters.add_places(cfg.get("places"))
         self.problems, self.counts, self.llm_ok = [], Counter(), True
+        self.dropped, self.own_boards = [], set()
 
     def problem(self, text):
         log.warning(text)
@@ -66,6 +79,7 @@ class Run:
         skip = {(k, str(n).lower()) for k, n in (x.split(":") for x in self.cfg["sources"].get("skip_boards", []))}
         found = {(r["kind"], r["name"]) for r in self.store.q("SELECT * FROM boards WHERE fails < 3")}
         known = {(k, n.lower()) for k, n in listed}
+        skip |= self.own_boards                             # already read for the Companies tab
         todo = sorted(b for b in listed | {b for b in found if (b[0], b[1].lower()) not in known} if (b[0], b[1].lower()) not in skip)
 
         def one(b):
@@ -99,8 +113,8 @@ class Run:
         return pasted + jobs
 
     # 2. Filter ---------------------------------------------------------------
-    def select(self, jobs, applied):
-        keep, dropped = [], []
+    def select(self, jobs, applied, note=True):
+        keep, dropped = [], self.dropped
         for j in jobs:
             reason = "already applied" if filters.already_applied(j, applied) else filters.check(j, self.cfg)
             if reason:
@@ -110,6 +124,8 @@ class Run:
                 keep.append(j)
         keep = filters.dedupe(keep)
         out = self.remember(keep)
+        if not note:
+            return out
         (ROOT / "output").mkdir(exist_ok=True)
         (ROOT / "output/last_run_dropped.txt").write_text("\n".join(sorted(f"{r} | {j.company} | {j.title} | {j.location} | {j.url}" for j, r in dropped)))
         return out
@@ -132,9 +148,11 @@ class Run:
         return out
 
     # Links you paste ----------------------------------------------------------
+    def ask(self, system, prompt, schema):
+        return self.llm.ask("read link", self.cfg["llm"]["fast_model"], system, prompt, schema)
+
     def read_link(self, entry, applied):
-        ask = lambda system, prompt, schema: self.llm.ask("read link", self.cfg["llm"]["fast_model"], system, prompt, schema)
-        job = filters.notes_only(links.read(entry.link, entry.text, ask), self.cfg)
+        job = filters.notes_only(links.read(entry.link, entry.text, self.ask), self.cfg)
         if filters.already_applied(job, applied):
             job.flags.insert(0, "Your old tracker may already list this application")
         return job
@@ -183,19 +201,129 @@ class Run:
             "SELECT job_id, score_data FROM jobs WHERE score >= ? AND job_id IN (SELECT job_id FROM links) AND job_id NOT IN (SELECT job_id FROM docs)", self.cfg["scoring"]["threshold"])}
         return [(i, j, have[i]) for i, j in self.known_jobs() if i in have]
 
+    # Companies you watch ------------------------------------------------------
+    def visit(self, sheet, only_new=False):
+        """The career pages in the Companies tab. Every full run reads all of them again, the quick check only new or changed links."""
+        def is_new(v):
+            return not v.row.result or v.row.result.startswith("Waiting") or bool(v.url) and self.store.get(f"company:{v.url}") is None
+
+        def one(v):
+            if not v.url:
+                raise links.Answer("Paste the link of the career page")
+            return careers.look(v.url, self.wanted)
+        visits = [Visit(c, links.clean_url(c.link)) for c in sheet.companies() if c.name or c.link]
+        visits = [v for v in visits if not only_new or is_new(v)]
+        with ThreadPoolExecutor(4) as pool:
+            looks = [pool.submit(one, v) for v in visits]
+        for v, found in zip(visits, looks):
+            state = self.store.get(f"company:{v.url}") or {"added": [], "new": "", "tries": 0}
+            try:
+                self.read_jobs(v, found.result())
+                state["tries"] = 0
+            except links.Gone:
+                v.problem = "Can't open this page: it does not exist (any more). Check the link"
+            except links.Answer as a:
+                v.problem = f"Can't read this page: {a.why} Paste the link of the company's own job board, or check it yourself" if a.why else str(a)
+            except LLMSetup:
+                raise                                       # not the page's fault: stop and say what to fix
+            except Exception as e:
+                state["tries"] += 1
+                log.warning("company %s failed (try %d): %s", v.url, state["tries"], str(e)[:200])
+                v.problem = "Waiting: the page did not answer, it is tried again" if state["tries"] < 5 else \
+                    "Can't open this page: it did not answer several times. Check the link, or paste the link of the company's own job board"
+            if v.url:
+                self.store.put(f"company:{v.url}", state)
+        self.own_boards = {(k, n.lower()) for v in visits for k, n in v.boards}
+        return visits
+
+    def read_jobs(self, v, found):
+        """Turn what the career page shows into complete jobs. Every job page is read only once."""
+        v.jobs, v.boards, new = found.jobs, found.boards, 0
+        for url in found.links:
+            known = self.store.get(f"career:{url}")
+            if known is None:
+                new += 1
+                if new > READ_PER_COMPANY:
+                    v.notes.append("More jobs follow in the next run")
+                    break
+                try:
+                    known = {"job": asdict(links.read(url, "", self.ask, v.row.name))}
+                    known["job"]["source"] = "career page"
+                except links.Answer as a:                   # closed, no single job, or not readable
+                    known = {"why": a.why}
+                except LLMSetup:
+                    raise
+                except LimitReached:
+                    self.llm_ok = False
+                    v.notes.append("Some jobs wait for your usage limit to reset")
+                    break
+                except Exception as e:
+                    log.warning("job page %s failed: %s", url, str(e)[:200])
+                    v.notes.append("Some job pages did not answer, they are tried again")
+                    continue
+                self.store.put(f"career:{url}", known)
+            if "job" in known:
+                v.jobs.append(Job(**known["job"]))
+            elif known["why"]:
+                v.notes.append(f"Can't be read, please open it yourself: {url}")
+        if found.partial:
+            v.notes.append("Only a part of the job list could be read. Search for your role on the page and paste that link")
+
+    def fate(self, job, known, homes, main):
+        """What happened to one job of a company you watch, in a few words."""
+        reason = next((r for j, r in self.dropped if j is job), "")
+        if reason and job.job_id not in homes:
+            return {"already applied": reason, "title": "not added, the title fits none of your profiles"}.get(reason, f"not added, {reason}")
+        jid = next((i for i, o in known if i == job.job_id or filters.same_job(o, job)), job.job_id)
+        if jid in homes:
+            return {main: "in your list", APPLIED: "already applied", SKIPPED: "you skipped it"}[homes[jid]]
+        row, limit = self.store.q("SELECT score FROM jobs WHERE job_id=?", jid), self.cfg["scoring"]["threshold"]
+        if not row or row[0]["score"] is None:
+            return "waiting to be scored in the next run"
+        if row[0]["score"] < limit:
+            return f"not added, score {row[0]['score']} is below {limit}"
+        return "you removed it from the list" if self.store.q("SELECT 1 FROM cells WHERE job_id=?", jid) else "waiting to be added in the next run"
+
+    def report(self, sheet, visits):
+        """The Result column of the Companies tab."""
+        if not visits:
+            return
+        known, homes, answers = self.known_jobs(), sheet.homes(), {}
+        for v in visits:
+            fates = [(j, self.fate(j, known, homes, sheet.tab)) for j in v.jobs]
+            lines = list(dict.fromkeys(f"• {j.title}: {what}" for j, what in fates))
+            lines.sort(key=lambda t: not t.endswith("in your list"))
+            count = f"{len(lines)} matching job{'s' if len(lines) > 1 else ''} open" if lines else "No matching jobs open right now"
+            more = [f"… and {len(lines) - 8} more"] if len(lines) > 8 else []
+            state = self.store.get(f"company:{v.url}") or {"added": [], "new": ""}
+            added = {j.url for j, what in fates if what == "in your list"} - set(state["added"])
+            if added:                                       # the day this company last brought a job into your list
+                state |= {"added": sorted({*state["added"], *added}), "new": date.today().isoformat()}
+                self.store.put(f"company:{v.url}", state)
+            answers[v.row.name, v.row.link] = (v.problem or "\n".join([count, *lines[:8], *more, *dict.fromkeys(v.notes)]), state["new"])
+        sheet.answer_companies(answers)
+
+    def good(self, ranked):
+        return [x for x in ranked if x[2]["score"] >= self.cfg["scoring"]["threshold"]]
+
     def links_only(self):
-        """The quick check every 15 minutes: finished rows and new links. No search and no documents."""
+        """The quick check every 15 minutes: finished rows, new links and new companies. No search and no documents."""
         sheet = JobSheet(Google(self.cfg), self.cfg, self.store)
         sheet.prepare()
         moved = sheet.tidy()
-        entries, done = self.add_links(sheet, [tuple(x) for x in self.store.get("applied") or []])
+        applied = [tuple(x) for x in self.store.get("applied") or []]
+        entries, done = self.add_links(sheet, applied)
+        visits = self.visit(sheet, only_new=True)
+        found = [j for v in visits for j in v.jobs]
+        rows = self.add_rows(self.good(self.score(self.select(found, applied, note=False))), sheet)
+        self.report(sheet, visits)
         if self.counts["row added"]:
             sheet.sort()
-        if entries or moved:
-            log.info("%d links read, %d jobs added, %d rows moved", len(entries), len(done), moved)
-        if done or self.problems:
+        if entries or moved or visits:
+            log.info("%d links and %d companies read, %d jobs added, %d rows moved", len(entries), len(visits), self.counts["row added"], moved)
+        if done or rows or self.problems:
             use = self.llm.totals()
-            sheet.log_run({"Started": self.id, "Result": "Links", "Jobs found": len(entries), "New after filters": len(done), "Scored": self.counts["scored"], "Documents": 0,
+            sheet.log_run({"Started": self.id, "Result": "Links", "Jobs found": len(entries) + len(found), "New after filters": len(done) + len(rows), "Scored": self.counts["scored"], "Documents": 0,
                            "Problems": "; ".join(self.problems)[:1500], "Tokens in": sum(u["tin"] + u["cached"] for u in use), "Tokens out": sum(u["tout"] for u in use)})
 
     # 3. Score ----------------------------------------------------------------
@@ -317,7 +445,7 @@ class Run:
 
     # All together --------------------------------------------------------------
     def go(self):
-        google = sheet = None
+        google, sheet, visits = None, None, []
         applied = [tuple(x) for x in self.store.get("applied") or []]
         if not self.dry and not self.local:
             google = Google(self.cfg)
@@ -327,14 +455,19 @@ class Run:
             self.store.put("applied", applied)
             sheet.tidy()
             self.add_links(sheet, applied)
+            if not sheet.watching:
+                self.problem("The first row of the Companies tab is not the app's own, so the tab is not read. Rename the tab, and the app makes a new one")
+            elif not self.only:
+                visits = self.visit(sheet)
         self.discover()
-        jobs = self.fetch()
+        jobs = [j for v in visits for j in v.jobs] + self.fetch()
         ranked = self.score(self.select(jobs, applied))
-        good = [x for x in ranked if x[2]["score"] >= self.cfg["scoring"]["threshold"]]
+        good = self.good(ranked)
         if not self.dry:
             mine = self.linked()
             rows = self.add_rows(mine + [x for x in good if x[0] not in {i for i, *_ in mine}], sheet)
             if google:
+                self.report(sheet, visits)
                 self.publish_waiting(rows, sheet, google)
             if self.cfg["resumes_approved"]:
                 self.make_documents(rows, sheet, google)

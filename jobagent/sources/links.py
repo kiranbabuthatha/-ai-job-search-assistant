@@ -1,10 +1,12 @@
-"""One job from a link you pasted into the "Add Links" tab.
+"""One job from its link: links you pasted into the "Add Links" tab, and job pages found by careers.py.
 
 Order: the company's public job feed, then the job data inside the page, then the text of the page.
 Sites that do not allow automated reading are never opened: you paste the job text instead.
 """
 import json
 import re
+import subprocess
+import tempfile
 from datetime import date
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
@@ -15,12 +17,14 @@ from bs4 import BeautifulSoup
 from ..filters import countries_in
 from ..http import HEADERS, get
 from ..models import Job, clean_html
+from ..render import chrome
 from . import boards
 
 NEVER_OPEN = re.compile(r"(^|\.)(linkedin|indeed|stepstone|glassdoor|xing|monster|arbeitsagentur)\.[a-z.]+$|(^|\.)lnkd\.in$", re.I)
 TRACKING = re.compile(r"^(utm_\w+|trk\w*|refid|trackingid|gclid|fbclid|lipi|ebp|eBP)$", re.I)
 PASTE = "Paste the job text"
 HOW = "Double-click the Job Text cell first, then paste."
+NO_COMPANY = "Company not stated"
 
 READ = """You read one job post and copy facts from it. Copy the exact words of the post, never guess.
 Leave a field empty if the post does not state it. company is the employer, not the job site.
@@ -36,10 +40,17 @@ READ_SCHEMA = {"type": "object", "additionalProperties": False,
 
 class Answer(Exception):
     """A final answer for the Result column. Any other error means: try again later."""
+    why = ""                                                # set if the page cannot be read: the reason alone
+
+
+class Gone(Answer):
+    """The address does not exist (any more)."""
 
 
 def need_text(why):
-    return Answer(f"{PASTE}: {why} {HOW}")
+    a = Answer(f"{PASTE}: {why} {HOW}")
+    a.why = why
+    return a
 
 
 def clean_url(url):
@@ -77,14 +88,25 @@ def open_page(url):
             r = get(url, allow_redirects=False)
         except requests.HTTPError as e:
             if e.response is not None and e.response.status_code in (404, 410):
-                raise Answer("This job is closed, or the page no longer exists")
-            if e.response is not None and (400 <= e.response.status_code < 500 or e.response.status_code == 999):
+                raise Gone("This job is closed, or the page no longer exists")
+            if e.response is not None and e.response.status_code != 429 and (400 <= e.response.status_code < 500 or e.response.status_code == 999):
                 raise need_text("this site blocks automated reading.")
             raise
         if not r.is_redirect:
             return url, r.text
         url = urljoin(url, r.headers["Location"])
     raise need_text("this link redirects too many times.")
+
+
+def rendered(url):
+    """The page as a browser shows it, for pages that fill in their text with JavaScript. Empty if that does not work.
+    Only for addresses that open_page() or allowed() accepted before, and with the same honest name."""
+    with tempfile.TemporaryDirectory(prefix="page_", ignore_cleanup_errors=True) as profile:
+        try:
+            return subprocess.run([chrome(), "--headless=new", "--disable-gpu", "--no-first-run", "--mute-audio", f"--user-data-dir={profile}", f"--user-agent={HEADERS['User-Agent']}",
+                                   "--virtual-time-budget=12000", "--timeout=20000", "--dump-dom", url], capture_output=True, timeout=40).stdout.decode("utf-8", "ignore")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            return ""
 
 
 def from_feed(url, page=""):
@@ -137,7 +159,8 @@ def _places(d):
                 country = a.get("addressCountry") or (a.get("name") if key != "jobLocation" else "")
                 country = country.get("name", "") if isinstance(country, dict) else country or ""
                 country = (countries_in(country) or [country])[0] if len(country) == 2 else country
-                a = ", ".join(dict.fromkeys(str(p).strip() for p in (a.get("addressLocality"), country) if p))
+                town = str(a.get("addressLocality") or "").strip()
+                a = town if country and str(country).strip().lower() in town.lower() else ", ".join(str(p).strip() for p in (town, country) if p)
             out += [str(a)] if a else []
         if out:
             break
@@ -182,13 +205,30 @@ def from_text(text, url, ask):
     if not there(f["title"]):
         raise need_text("the job title wasn't found.")
     place = ", ".join(p.strip() for p in f["place"].split(",") if there(p))
-    return Job("link", f["company"].strip() if there(f["company"]) else "Company not stated", f["title"].strip(), url,
+    return Job("link", f["company"].strip() if there(f["company"]) else NO_COMPANY, f["title"].strip(), url,
                place or ("Remote" if f["work_mode"] == "remote" else ""), text, remote=f["work_mode"] == "remote",
                hybrid=f["work_mode"] == "hybrid", salary=f["salary"].strip() if there(f["salary"]) else "")
 
 
-def read(cell, text, ask):
-    """The job behind one row of the tab. Raises Answer when you need to do something."""
+def from_page(page, url, company):
+    """(job, "") if the page describes one job in machine-readable form, else (None, the text of the page)."""
+    soup = BeautifulSoup(page, "html.parser")
+    data = posting(soup)
+    if data:
+        job = from_data(data, url)
+        job.company = job.company or company
+        if job.title and job.company and len(job.description) > 300:
+            return job, ""
+    for tag in soup(["script", "style", "nav", "footer", "noscript", "form"]):
+        tag.decompose()
+    top = next((clean_html(str(h)) for h in soup.find_all("header") if h.find("h1")), "")      # title and place often stand here
+    for tag in soup("header"):
+        tag.decompose()
+    return None, f"{top}\n{clean_html(str(soup.find('main') or soup.body or soup))}".strip()
+
+
+def read(cell, text, ask, company=""):
+    """The job behind one link. Raises Answer when you need to do something. company: its name, if the page does not state it."""
     url, text = clean_url(cell), text.strip()
     if not url:
         raise Answer("No web address found in this row")
@@ -205,15 +245,14 @@ def read(cell, text, ask):
     is_feed, job = from_feed(final, page)
     if job:
         return job
-    soup = BeautifulSoup(page, "html.parser")
-    data = posting(soup)
-    if data:
-        job = from_data(data, url)
-        if job.title and job.company and len(job.description) > 300:
-            return job
-    for tag in soup(["script", "style", "nav", "header", "footer", "noscript", "form"]):
-        tag.decompose()
-    text = clean_html(str(soup.find("main") or soup.body or soup))
+    job, text = from_page(page, url, company)
+    if not job and len(text) < 600:
+        job, text = from_page(rendered(final), url, company)
+    if job:
+        return job
     if len(text) < 600:
-        raise need_text("the page shows its text only in a browser.")
-    return from_text(text, url, ask)
+        raise need_text("the page shows too little text.")
+    job = from_text(text, url, ask)
+    if company and job.company == NO_COMPANY:
+        job.company = company
+    return job

@@ -112,7 +112,7 @@ def test_your_links_are_never_dropped_only_noted():
 def tab(world, monkeypatch):  # noqa: F811
     g, cfg, calls, go = world
 
-    def read(cell, text, ask):
+    def read(cell, text, ask, company=""):
         if "linkedin" in cell and not text:
             raise links.need_text("linkedin.com can't be read automatically.")
         if "down" in cell:

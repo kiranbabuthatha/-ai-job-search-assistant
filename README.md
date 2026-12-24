@@ -72,6 +72,7 @@ python run.py --schedule 3              # from now on by itself, three times a d
 2. Read the CV and the letter, change what you like, and apply on the company's website.
 3. Tick **Done**. The job moves to the `Applied` tab.
 4. Found a job yourself? Paste its link into the `Add Links` tab.
+5. Want to watch a company? Put its name and the link of its career page into the `Companies` tab.
 
 **How often it runs** is up to you:
 
@@ -129,6 +130,7 @@ Set `llm > provider` in `config.yaml`, and the key in `.env` if there is one. `f
 |---|---|
 | `Sheet1` | Jobs you still need to apply for. Tick **Done** when you have applied |
 | `Add Links` | Paste job links here, one per row. The app answers in the Result column |
+| `Companies` | Companies you want to watch: name and career page link. The app searches them for your roles in every run |
 | `Applied` | Jobs you ticked, with the applied date. Untick Done to send one back |
 | `Skipped` | Jobs whose Status you set to Skipped. Set it back to New to return one |
 | `Runs` | One line per run |
@@ -141,6 +143,15 @@ Set `llm > provider` in `config.yaml`, and the key in `.env` if there is one. `f
 
 **Links you add** are never dropped by the rules or the score: a low salary or a missing language is written into Gaps instead.
 LinkedIn, Indeed, StepStone, Glassdoor, Xing, Monster and the Arbeitsagentur are never opened. For those, paste the job text next to the link.
+
+**Companies you watch:** every full run opens each career page again, looks for jobs that fit your profiles, and adds the good ones to the main tab. The Result column
+names every matching job and says what happened to it, for example "in your list" or "not added, score 55 is below 70". New rows and changed links are already read by
+the 15-minute check.
+
+- **Which link:** the page that lists the open jobs, or the company's job board (Greenhouse, Lever, Ashby, Personio, SmartRecruiters). Boards are the most reliable.
+- **"Only a part of the job list could be read":** search for your role on that page and paste the link of the result. You can add one row per search.
+- **"Can't read this page":** the site does not allow automated reading. The app does not work around that.
+- The app opens pages in a hidden browser when they need one, reads each job page once, and follows `robots.txt`.
 
 **Your edits are safe.** The app remembers the last value it wrote in each cell. If a cell shows something else, you changed it, and the app
 leaves it alone. It never writes to `Notes` and does not bring back rows you delete. `Job ID` and `Region` are hidden, the app needs them.
@@ -158,7 +169,7 @@ The app may change only the headline, summary, skills and the wording or order o
 ## Settings
 
 - `config.yaml`: model, schedule, your situation, score threshold, daily cap, salary, job titles, searches. Every line is explained in `config.example.yaml`
-- `companies.yaml`: company job boards to read. The list is mostly European companies. Add the ones you like
+- `companies.yaml`: a starter list of company job boards, mostly European. Your own companies are easier to keep in the `Companies` tab
 - `inbox/`: paste links into `urls.txt`, or save a job post as a text file
 
 **Built for Europe:** places, the German language check and salaries in euros are made for it. For another country, set `home_country` and add its cities under `places`.
@@ -169,7 +180,7 @@ Start with `python run.py --check`. It tests each part and says what to fix. Det
 
 | What you see | What to do |
 |---|---|
-| No or few jobs | Open `output/last_run_dropped.txt`: it lists every dropped job with the reason. Then widen `titles`, lower `threshold`, or add companies to `companies.yaml` |
+| No or few jobs | Open `output/last_run_dropped.txt`: it lists every dropped job with the reason. Then widen `titles`, lower `threshold`, or add companies in the `Companies` tab |
 | "resumes_approved is still false" | Check `templates/my_resume.yaml`, then set `resumes_approved: true` in `config.yaml` |
 | "Error 403: access_denied" at the Google login | The Google project is not in Personal mode, see step 3 of [Connect Google](#connect-google-free) |
 | "The Google login is no longer valid" | Run `python run.py --setup` again |
@@ -197,6 +208,7 @@ If a key ever was public, deleting the file is not enough. Create a new key and 
 | Step | File | Who decides |
 |---|---|---|
 | Read the links you pasted into `Add Links` | `sources/links.py` | code, the fast model only for pages without job data |
+| Read the career pages in `Companies` | `sources/careers.py` | code, the fast model only for job pages without job data |
 | Read company feeds, Arbeitnow, your `inbox/` | `sources/` | code |
 | Search the web for new company job boards, once a day | `sources/websearch.py` | the fast model finds links, code reads the jobs |
 | Drop by title, place, language, age, salary, duplicates | `filters.py` | code |

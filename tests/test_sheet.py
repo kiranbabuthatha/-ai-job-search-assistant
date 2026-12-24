@@ -54,8 +54,9 @@ class FakeGoogle:
                 row += [""] * (len(COLUMNS) - len(row))
                 row[v["start"]["columnIndex"]] = next(iter(v["rows"][0]["values"][0].get("userEnteredValue", {"": ""}).values()))
 
-    def addresses(self, _id, tab):
-        return [r[0] if r else "" for r in self.data[tab]]
+    def addresses(self, _id, tab, column="A"):
+        n = ord(column) - 65
+        return [r[n] if len(r) > n else "" for r in self.data[tab]]
 
     def edit(self, row, col, value, tab="Sheet1"):
         self.data[tab][row - 1][COLUMNS.index(col)] = value
@@ -180,6 +181,7 @@ def test_design_covers_every_column():
     from jobagent.sheet import RUNS
     assert set(sheet_design.WIDTH) == set(COLUMNS) and len(sheet_design.RUN_WIDTH) == len(RUNS)
     assert len(sheet_design.ADD_WIDTH) == len(__import__("jobagent.sheet", fromlist=["x"]).ADD_COLUMNS)
+    assert len(sheet_design.COMPANY_WIDTH) == len(__import__("jobagent.sheet", fromlist=["x"]).COMPANY_COLUMNS)
     assert set(sheet_design.STATUS) == set(__import__("jobagent.sheet", fromlist=["STATUSES"]).STATUSES)
 
 
@@ -264,7 +266,7 @@ def test_an_older_sheet_gets_the_done_column_and_keeps_its_rows(tmp_path):
     g.data = {"Sheet1": [COLUMNS[1:], ["Analyst"] + [""] * 12 + ["a1", "", "mine", ""]], "Runs": [["Started"]]}
     s = JobSheet(g, CFG, Store(tmp_path / "t.db"))
     s.prepare()
-    assert g.data["Sheet1"][0] == COLUMNS and s.rows()["a1"][1]["Notes"] == "mine" and set(g.data) == {"Sheet1", "Runs", "Add Links", "Applied", "Skipped"}
+    assert g.data["Sheet1"][0] == COLUMNS and s.rows()["a1"][1]["Notes"] == "mine" and set(g.data) == {"Sheet1", "Runs", "Add Links", "Companies", "Applied", "Skipped"}
 
 
 def test_text_pasted_over_many_rows_is_joined_again(sheet):

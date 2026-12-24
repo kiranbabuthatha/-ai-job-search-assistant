@@ -138,9 +138,9 @@ class Google:
     def tabs(self, file_id):
         return self.sheets.get(spreadsheetId=file_id, fields="sheets(properties,filterViews,conditionalFormats)").execute(num_retries=PATIENT)["sheets"]
 
-    def addresses(self, file_id, tab):
-        """Column A as web addresses. A link copied from a page often shows a title, with the address behind it."""
-        data = self.sheets.get(spreadsheetId=file_id, ranges=[f"'{tab}'!A:A"],
+    def addresses(self, file_id, tab, column="A"):
+        """One column as web addresses. A link copied from a page often shows a title, with the address behind it."""
+        data = self.sheets.get(spreadsheetId=file_id, ranges=[f"'{tab}'!{column}:{column}"],
                                fields="sheets(data(rowData(values(formattedValue,hyperlink,chipRuns))))").execute(num_retries=PATIENT)
         out = []
         for r in data["sheets"][0]["data"][0].get("rowData", []):

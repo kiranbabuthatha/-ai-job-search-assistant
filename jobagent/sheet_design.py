@@ -8,6 +8,7 @@ HIDDEN = ("Job ID", "Region")                       # needed by the app and for 
 CENTRED = ("Done", "Job Link", "Job Type", "New Resume Link", "New Cover Letter Link", "Match Score", "Status", "Date Found", "Applied Date")
 RUN_WIDTH = [130, 90, 90, 120, 75, 90, 520, 90, 90]
 ADD_WIDTH = [430, 330, 430, 130]
+COMPANY_WIDTH = [190, 380, 520, 130, 110]
 RESULT = {"Added": ("#D9F0DF", "#1E6B36"), "Paste": ("#FFE9C7", "#8A5200"), "Waiting": ("#E3EEFB", "#1F4E8C")}      # by first word
 STATUS = {"New": ("#E3EEFB", "#1F4E8C"), "Ready to Apply": ("#D9F0DF", "#1E6B36"), "Needs Review": ("#FFE9C7", "#8A5200"),
           "Applied": ("#E4DFF7", "#4B3A94"), "Interview": ("#1E6B36", "#FFFFFF"), "Rejected": ("#EDEDED", "#6B6B6B"), "Skipped": ("#EDEDED", "#6B6B6B")}
@@ -83,6 +84,15 @@ def add_tab(sheet, old_rules=0):
     """Fixed row height, so a pasted job text does not make its row a page high."""
     out = basics(sheet, ADD_WIDTH) + [size(sheet, "ROWS", 1, 500, 46), style(area(sheet, 1, None, 0, 2), "wrapStrategy", wrapStrategy="CLIP")]
     return with_rules(sheet, out, [rule([area(sheet, 1, None, 2, 3)], "TEXT_STARTS_WITH", w, text, back) for w, (back, text) in RESULT.items()], old_rules)
+
+
+def company_tab(sheet, old_rules=0):
+    out = basics(sheet, COMPANY_WIDTH) + [style(area(sheet, 1, None, 0, 1), "textFormat.bold", textFormat={"bold": True}), style(area(sheet, 1, None, 1, 2), "wrapStrategy", wrapStrategy="CLIP")]
+    result = [area(sheet, 1, None, 2, 3)]
+    rules = [rule(result, kind, words, text, back) for kind, words, (back, text) in (
+        ("TEXT_CONTAINS", "in your list", RESULT["Added"]), ("TEXT_STARTS_WITH", "Waiting", RESULT["Waiting"]), ("TEXT_STARTS_WITH", "Can't", RESULT["Paste"]),
+        ("TEXT_STARTS_WITH", "Paste", RESULT["Paste"]), ("TEXT_STARTS_WITH", "No job list", RESULT["Paste"]))]
+    return with_rules(sheet, out, rules, old_rules)
 
 
 def runs_tab(sheet):

@@ -2,7 +2,7 @@
 
 Tabs: the main tab holds jobs you still need to apply for. Tick "Done" (or change Status) and the row moves to
 Applied or Skipped. The Google script in google_script/ does that at once, tidy() does it for rows the script missed.
-"Add Links" is where you paste jobs you found yourself.
+"Add Links" is where you paste jobs you found yourself, "Companies" is where you list career pages to watch.
 
 How your edits are recognised: the local database keeps the last value this app wrote in every cell.
 If the sheet now shows something else, you changed it, so that cell is left alone from then on.
@@ -20,9 +20,10 @@ COLUMNS = ["Done", "Job Role", "Job Link", "Place", "Job Type", "Package", "Abou
            "New Resume Link", "New Cover Letter Link", "Match Score", "Gaps", "Status", "Date Found", "Job ID",
            "Applied Date", "Notes", "Region"]
 YOURS = {"Done", "Applied Date", "Notes"}      # yours: the app only sets them when a row moves
-APPLIED, SKIPPED, ADD, RUNS_TAB = "Applied", "Skipped", "Add Links", "Runs"
+APPLIED, SKIPPED, ADD, COMPANIES, RUNS_TAB = "Applied", "Skipped", "Add Links", "Companies", "Runs"
 SENT = ["Applied", "Interview", "Rejected"]
 ADD_COLUMNS = ["Job Link (paste here)", "Job Text (only if Result asks for it)", "Result (filled by the app)", "Checked"]
+COMPANY_COLUMNS = ["Company", "Career Page Link (paste here)", "Result (filled by the app)", "Checked", "Last New Job"]
 STATUSES = ["New", "Ready to Apply", "Needs Review", "Applied", "Interview", "Rejected", "Skipped"]
 RUNS = ["Started", "Result", "Jobs found", "New after filters", "Scored", "Documents", "Problems", "Tokens in", "Tokens out"]
 LINKS = {"Job Link": "Open job", "New Resume Link": "CV", "New Cover Letter Link": "Cover letter"}      # shown as short clickable words
@@ -65,6 +66,14 @@ class Entry:
     result: str
 
 
+@dataclass
+class Company:
+    """One row of the Companies tab."""
+    name: str
+    link: str
+    result: str
+
+
 def address(cell):
     m = re.match(r'=HYPERLINK\("([^"]+)"', cell)
     return m[1] if m else cell
@@ -97,7 +106,7 @@ class JobSheet:
                 {"addFilterView": {"filter": {"title": self.view, "range": {"sheetId": sid, "startRowIndex": 0, "startColumnIndex": 0, "endColumnIndex": len(COLUMNS)},
                                               "sortSpecs": [{"dimensionIndex": col("Region"), "sortOrder": "ASCENDING"}, {"dimensionIndex": col("Match Score"), "sortOrder": "DESCENDING"}]}}},
             ]
-        heads = {ADD: ADD_COLUMNS, APPLIED: COLUMNS, SKIPPED: COLUMNS, RUNS_TAB: RUNS}
+        heads = {ADD: ADD_COLUMNS, COMPANIES: COMPANY_COLUMNS, APPLIED: COLUMNS, SKIPPED: COLUMNS, RUNS_TAB: RUNS}
         have = [t["properties"]["title"] for t in tabs]
         new = [t for t in heads if t not in have]
         req += [{"addSheet": {"properties": {"title": t, "index": 1 + list(heads).index(t)}}} for t in new]
@@ -108,6 +117,7 @@ class JobSheet:
         for t in (APPLIED, SKIPPED):                        # rows are moved by position, so the columns must match
             if t not in new and self.g.read(self.id, t, "1:1")[:1] != [COLUMNS]:
                 raise ValueError(f"The first row of the {t} tab was changed. Nothing was written.")
+        self.watching = COMPANIES in new or self.g.read(self.id, COMPANIES, "1:1")[:1] == [COMPANY_COLUMNS]      # else it is a tab of your own: left alone
         self.design()
 
     def sheet_ids(self):
@@ -120,6 +130,10 @@ class JobSheet:
         """Widths, colours and short links. Done once per design version, so your own later formatting stays."""
         done = self.store.get("sheet_design") or {"version": 0, "rules": {}}
         if done["version"] == sheet_design.VERSION:
+            if self.watching and COMPANIES not in done["rules"]:       # a tab that is newer than the last design
+                requests, done["rules"][COMPANIES] = sheet_design.company_tab(self.sheet_ids()[COMPANIES])
+                self.g.batch(self.id, requests)
+                self.store.put("sheet_design", done)
             return
         ids = self.sheet_ids()
         old = done["rules"] if isinstance(done["rules"], dict) else {self.tab: done["rules"]}
@@ -128,6 +142,9 @@ class JobSheet:
             more, rules[t] = sheet_design.job_tab(ids[t], COLUMNS, STATUSES, old.get(t, 0))
             requests += more
         more, rules[ADD] = sheet_design.add_tab(ids[ADD], old.get(ADD, 0))
+        if self.watching:
+            extra, rules[COMPANIES] = sheet_design.company_tab(ids[COMPANIES], old.get(COMPANIES, 0))
+            more += extra
         self.g.batch(self.id, requests + more + sheet_design.runs_tab(ids[RUNS_TAB]))
         self._boxes(self.tab, 2, len(self.g.read(self.id, self.tab)))
         plain = []                                          # links written by an older version as a long address
@@ -282,6 +299,24 @@ class JobSheet:
         n = entry.row if entry.row in same else next(iter(same), None)
         if n:
             self.g.write(self.id, [(f"'{ADD}'!C{n}", [[text, datetime.now().strftime("%Y-%m-%d %H:%M")]])])
+
+    # The Companies tab ----------------------------------------------------------
+    def companies(self):
+        """Every row with a name or a link, as the tab looks now."""
+        if not self.watching:
+            return []
+        cells, links = self.g.read(self.id, COMPANIES), self.g.addresses(self.id, COMPANIES, "B")
+        rows = [((cells[n] if n < len(cells) else []) + [""] * 3, links[n] if n < len(links) else "") for n in range(1, max(len(cells), len(links)))]
+        return [Company(str(r[0]).strip(), url.strip(), str(r[2])) for r, url in rows]
+
+    def answer_companies(self, answers):
+        """answers: {(name, link): (result, day of the last new job)}. Rows are looked up again, you may have moved them meanwhile."""
+        now, out = datetime.now().strftime("%Y-%m-%d %H:%M"), []
+        for n, c in enumerate(self.companies(), start=2):
+            if (c.name, c.link) in answers:
+                result, new = answers[c.name, c.link]
+                out.append((f"'{COMPANIES}'!C{n}", [[result, now, new]]))
+        self.g.write(self.id, out)
 
     def _remember(self, job_id, values):
         for c, v in values.items():
